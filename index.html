@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>しりとり∞</title>
+<link rel="manifest" href="manifest.json">
+<style>
+body{background:#0d0d0d;color:#fff;font-family:sans-serif;margin:0;padding:20px;}
+button{background:#0d0d0d;color:#ff9500;border:1px solid #ff9500;padding:8px 12px;margin:5px;border-radius:6px;}
+input{background:#222;color:#fff;border:1px solid #555;padding:8px;margin:5px;width:80%;}
+#menu{position:fixed;left:-220px;top:0;width:200px;height:100%;background:#000;padding:20px;transition:.3s;}
+#menu.open{left:0;}
+#wordList{max-height:200px;overflow-y:auto;border:1px solid #555;padding:10px;}
+</style>
+</head>
+<body>
+<div onclick="toggleMenu()" style="font-size:28px;cursor:pointer;">☰</div>
+
+<div id="menu">
+  <button onclick="startMode('normal')">通常</button>
+  <button onclick="startMode('timer15')">15秒</button>
+  <button onclick="openLog()">ログ</button>
+</div>
+
+<h1>しりとり∞</h1>
+<p>使用語数: <span id="count">0</span></p>
+<p>前回: <span id="prev">なし</span></p>
+<p>次の文字: <span id="nextChar">-</span></p>
+<div id="timer" style="font-size:24px;"></div>
+<p id="msg" style="color:#ff9500;"></p>
+
+<input id="inp" placeholder="単語を入力">
+<button onclick="submitWord()">送信</button>
+<button onclick="surrender()">降参</button>
+<button onclick="saveSuspend()">中断</button>
+
+<ul id="wordList"></ul>
+
+<div id="logScreen" style="display:none;">
+  <h2>ログ</h2>
+  <ul id="logs"></ul>
+  <button onclick="closeLog()">閉じる</button>
+</div>
+
+<script>
+let words=[], mode="normal", nextChar=null, timer=null, timeLeft=15.0;
+
+function toggleMenu(){ document.querySelector("#menu").classList.toggle("open"); }
+
+function startMode(m){
+  mode=m; resetGame(); toggleMenu();
+}
+
+function resetGame(){
+  words=[];
+  nextChar = randomStartChar();
+  updateUI();
+  if(mode==="timer15") startTimer();
+}
+
+function randomStartChar(){
+  const chars = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわ";
+  return chars[Math.floor(Math.random()*chars.length)];
+}
+
+function startTimer(){
+  timeLeft=15.0;
+  document.querySelector("#timer").textContent=timeLeft.toFixed(1);
+  if(timer) clearInterval(timer);
+  timer=setInterval(()=>{
+    timeLeft-=0.1;
+    document.querySelector("#timer").textContent=timeLeft.toFixed(1);
+    if(timeLeft<=0){ clearInterval(timer); finish(); }
+  },100);
+}
+
+document.querySelector("#inp").addEventListener("keydown",e=>{
+  if(e.key==="Enter") submitWord();
+});
+
+function submitWord(){
+  let w=document.querySelector("#inp").value.trim();
+  w = kanaToHira(w);
+
+  if(!w.match(/^[ぁ-んー]+$/)){
+    msg("使えない文字です");
+    return;
+  }
+
+  if(w.endsWith("ん")){
+    msg("『ん』で終わる単語は使えません");
+    return;
+  }
+
+  if(nextChar && w[0]!==nextChar){
+    msg("開始文字が違います（次は「"+nextChar+"」）");
+    return;
+  }
+
+  let last = normalizeLastChar(w);
+  words.push(w);
+  nextChar = last;
+
+  document.querySelector("#inp").value="";
+  msg("");
+  updateUI();
+  if(mode==="timer15") startTimer();
+}
+
+function kanaToHira(str){
+  return str.replace(/[ァ-ン]/g, s=>String.fromCharCode(s.charCodeAt(0)-0x60));
+}
+
+function normalizeLastChar(w){
+  let chars = [...w];
+  let last = chars[chars.length-1];
+  if(last==="ー") last = chars[chars.length-2];
+
+  const small = "ぁぃぅぇぉゃゅょゎっ";
+  if(small.includes(last)) last = chars[chars.length-2];
+
+  return last;
+}
+
+function msg(t){ document.querySelector("#msg").textContent=t; }
+
+function updateUI(){
+  document.querySelector("#count").textContent=words.length;
+  document.querySelector("#prev").textContent=words[words.length-1]||"なし";
+  document.querySelector("#nextChar").textContent=nextChar||"-";
+  let ul=document.querySelector("#wordList"); ul.innerHTML="";
+  words.forEach(w=>{let li=document.createElement("li"); li.textContent=w; ul.appendChild(li);});
+}
+
+function surrender(){
+  if(confirm("本当に降参しますか？")) finish();
+}
+
+function finish(){
+  saveLog(words.length);
+  alert("使用語数: "+words.length);
+  resetGame();
+}
+
+function saveLog(n){
+  let logs=JSON.parse(localStorage.getItem("logs")||"[]");
+  logs.unshift({n:n, date:new Date().toLocaleString(), mode:mode});
+  logs=logs.slice(0,50);
+  localStorage.setItem("logs",JSON.stringify(logs));
+}
+
+function openLog(){
+  let logs=JSON.parse(localStorage.getItem("logs")||"[]");
+  let ul=document.querySelector("#logs"); ul.innerHTML="";
+  logs.forEach(l=>{
+    let li=document.createElement("li");
+    li.textContent=l.date+" : "+l.mode+" : "+l.n;
+    ul.appendChild(li);
+  });
+  document.querySelector("#logScreen").style.display="block";
+}
+
+function closeLog(){ document.querySelector("#logScreen").style.display="none"; }
+
+function saveSuspend(){
+  localStorage.setItem("suspend", JSON.stringify({words,mode,nextChar}));
+  msg("中断データを保存しました");
+}
+
+window.onload=()=>{
+  let s=localStorage.getItem("suspend");
+  if(s){
+    if(confirm("中断データがあります。再開しますか？")){
+      let d=JSON.parse(s);
+      words=d.words; mode=d.mode; nextChar=d.nextChar;
+      updateUI();
+      if(mode==="timer15") startTimer();
+    }
+  } else resetGame();
+};
+</script>
+</body>
+</html>
